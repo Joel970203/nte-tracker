@@ -148,6 +148,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .card .mini .dot { position: absolute; top: 50%; width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--gold-2); box-shadow: 0 0 0 2px var(--surface), 0 0 8px rgba(244,198,86,.8); transform: translate(-50%, -50%); cursor: help; transition: transform .12s; }
 .card .mini .dot::before { content: ""; position: absolute; inset: -8px; border-radius: 50%; }
 .card .mini .dot:hover, .card .mini .dot:focus-visible, .card .mini .dot.on { transform: translate(-50%, -50%) scale(1.5); outline: none; }
+/* banner switch: a thin line across the bar */
+.card .mini .split { position: absolute; top: -4px; bottom: -4px; width: 2px; padding: 0; border: 0; border-radius: 1px; background: var(--fg); opacity: .55; transform: translateX(-50%); cursor: help; z-index: 2; }
+.card .mini .split::before { content: ""; position: absolute; inset: -4px -7px; }
+.card .mini .split:hover, .card .mini .split:focus-visible, .card .mini .split.on { opacity: 1; outline: none; }
 /* costumes are the rare prize: a rose diamond instead of a gold dot */
 .card .mini .dot.costume { width: 10px; height: 10px; border-radius: 2px; background: linear-gradient(135deg, #ffd1f1, var(--rose-prize)); box-shadow: 0 0 0 2px var(--surface), 0 0 10px var(--rose-prize), 0 0 18px rgba(255, 92, 190, .55); transform: translate(-50%, -50%) rotate(45deg); z-index: 1; }
 .card .mini .dot.costume:hover, .card .mini .dot.costume:focus-visible, .card .mini .dot.costume.on { transform: translate(-50%, -50%) rotate(45deg) scale(1.5); }
@@ -341,6 +345,11 @@ tr.gift td { opacity: .5; }
     arc: { name: "연구 모집", hard: 80, soft: null, pickupWord: "전용 아크" },
     std: { name: "표준 보드", hard: 90, soft: 70, pickupWord: "S급 캐릭터" },
   };
+  // when a new pickup banner started; pity carries over, so the journey bar marks these switches
+  const BANNER_STARTS = {
+    char: [["2026-11-11", "엘림"], ["2026-12-02", "Exe"], ["2026-12-23", "니샤"]],
+    arc: [["2026-11-11", "연결음이 흐르는 동안"], ["2026-12-02", "점선 너머"], ["2026-12-23", "e8=Q#"]],
+  };
   const ICONS = {
     "나나리": "c-nanally.webp", "호토리": "c-hotori.webp", "라크리모사": "c-lacrimosa.webp", "카오스": "c-chaos.webp",
     "신쿠": "c-shinku.webp", "일로이": "c-iroi.webp", "잔홍": "c-zankou.webp", "링코": "c-linko.webp",
@@ -356,7 +365,7 @@ tr.gift td { opacity: .5; }
     "잊혀진 자": "a-forgotten.png", "발도": "a-drawn.png", "위험한 게임": "a-dangerous.png", "미소 천사": "a-behappy.png",
     "우리": "a-us.png", "광란의 전자음악": "a-realmusic.png", "성공을 향한 첫 걸음": "a-firststep.png",
     "정화 개시": "a-clearskies.png", "우미츠키": "c-aurelia.webp",
-    "Exe": "c-exe.webp", "푸른 눈": "o-bluesnow.webp", "니샤": "c-nisha.webp", "점선 너머": "a-dottedhorizon.webp", "Y의 손": "g-handofy.webp", "e8=Q#": "a-e8q.webp",
+    "Exe": "c-exe.webp", "+우정 구급센터+-리버리": "l-firstaid.webp", "푸른 눈": "o-bluesnow.webp", "니샤": "c-nisha.webp", "점선 너머": "a-dottedhorizon.webp", "Y의 손": "g-handofy.webp", "e8=Q#": "a-e8q.webp",
     "탈차원 가물": "i-warp.webp", "방향처 가물": "i-lost.webp", "진실의 주사위": "i-dice-solid.webp", "기만의 주사위": "i-dice-fab.webp",
     "가을의 여운-리버리": "l-autumnhaze.webp", "밤하늘의 깃털-리버리": "l-nightplume.webp", "빙글빙글 링코-세트": "l-turbolinko.webp",
     "토마토 크루즈-리버리": "l-tomatocruise.webp", "하얀 모래의 신기루-리버리": "l-sandymirage.webp",
@@ -409,15 +418,20 @@ tr.gift td { opacity: .5; }
       if (flag === 2) pity = 0;
     }
     const pickups = [];
-    let journey = [];
+    let journey = [], seg = [];
+    // banner switches that fall inside one journey, placed at the pity count they happened at
+    const marksFor = (pulls) => (BANNER_STARTS[b] || []).map(([t, label]) => ({ t, label, n: pulls.filter((x) => x.time.slice(0, 10) < t).length }))
+      .filter((k) => k.n > 0 && k.n < pulls.length);
     for (const p of pulls) {
-      if (p.flag === 2) { pickups.push({ ...p, journey }); journey = []; }
+      if (!p.gift) seg.push(p);
+      if (p.flag === 2) { pickups.push({ ...p, journey, marks: marksFor(seg) }); journey = []; seg = []; }
       else if (p.rank === "S" && !p.gift && !noMarker(p.name)) journey.push(p);
     }
+    const marks = marksFor(seg);
     const counted = pulls.filter((p) => !p.gift);
     const vals = pickups.map((p) => p.pity);
     return {
-      pulls, pickups, journey, pity,
+      pulls, pickups, journey, marks, pity,
       total: counted.length,
       sCount: counted.filter((p) => p.rank === "S").length,
       aCount: counted.filter((p) => p.rank === "A").length,
@@ -489,12 +503,13 @@ tr.gift td { opacity: .5; }
     const card = (p, cur) => {
       const col = pityColor(p.pity, cfg.hard);
       const dots = (cur ? m.journey : p.journey).map((j) => `<button type="button" class="dot${isCostume(j.name) ? " costume" : ""}" style="left:${Math.min(j.pity / cfg.hard, 1) * 100}%" data-name="${esc(j.name)}" data-pity="${j.pity}" data-time="${esc(j.time || "")}" aria-label="${j.pity}회째 ${esc(short(j.name))}"></button>`).join("");
+      const splits = (cur ? m.marks : p.marks).map((k) => `<button type="button" class="split" style="left:${Math.min(k.n / cfg.hard, 1) * 100}%" data-split="${esc(k.label)}" data-t="${esc(k.t)}" aria-label="${esc(k.label)} 배너 시작"></button>`).join("");
       return `<div class="card${cur ? " current" : ""}">
         <div class="face">${cur ? `<span class="ph">?</span>` : img(p.name)}</div>
         <div class="name has-name">${cur ? "진행 중" : esc(short(p.name))}</div>
         <div class="date">${cur ? "다음 픽업까지" : fmtTime(p.time)}</div>
         <div class="pity" style="color:${col}">${p.pity}</div>
-        <div class="mini"><i style="width:${Math.min(p.pity / cfg.hard, 1) * 100}%;background:${col}"></i>${dots}</div>
+        <div class="mini"><i style="width:${Math.min(p.pity / cfg.hard, 1) * 100}%;background:${col}"></i>${splits}${dots}</div>
       </div>`;
     };
     $("cards").innerHTML = (m.pity > 0 ? card({ pity: m.pity }, true) : "") + m.pickups.slice().reverse().map((p) => card(p)).join("");
@@ -568,10 +583,15 @@ tr.gift td { opacity: .5; }
     if (tipDot && tipDot !== dot) tipDot.classList.remove("on");
     tipDot = dot;
     dot.classList.add("on");
+    if (dot.dataset.split) {
+      tip.classList.remove("costume");
+      tip.innerHTML = `<span><span class="cat">배너 전환</span><b>${esc(dot.dataset.split)} 배너 시작</b><span class="when">${fmtDay(dot.dataset.t)} · 이전 배너 뽑기는 왼쪽</span></span>`;
+    } else {
     const name = dot.dataset.name;
     const cat = category(name);
     tip.classList.toggle("costume", isCostume(name));
     tip.innerHTML = `<span class="ic S">${img(name)}</span><span>${cat ? `<span class="cat">${esc(cat)}</span>` : ""}<b>${esc(short(name))}</b><span class="when">${dot.dataset.pity}회째 · ${fmtTime(dot.dataset.time)}</span></span>`;
+    }
     tip.classList.add("show");
     const r = dot.getBoundingClientRect();
     const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -589,12 +609,12 @@ tr.gift td { opacity: .5; }
     tipDot = null;
   }
   const cards = $("cards");
-  cards.addEventListener("pointerover", (e) => { const d = e.target.closest(".dot"); if (d && e.pointerType === "mouse") showTip(d); });
-  cards.addEventListener("pointerout", (e) => { const d = e.target.closest(".dot"); if (d && e.pointerType === "mouse" && !d.contains(e.relatedTarget)) hideTip(); });
-  cards.addEventListener("focusin", (e) => { const d = e.target.closest(".dot"); if (d) showTip(d); });
+  cards.addEventListener("pointerover", (e) => { const d = e.target.closest(".dot, .split"); if (d && e.pointerType === "mouse") showTip(d); });
+  cards.addEventListener("pointerout", (e) => { const d = e.target.closest(".dot, .split"); if (d && e.pointerType === "mouse" && !d.contains(e.relatedTarget)) hideTip(); });
+  cards.addEventListener("focusin", (e) => { const d = e.target.closest(".dot, .split"); if (d) showTip(d); });
   cards.addEventListener("focusout", hideTip);
   document.addEventListener("click", (e) => {
-    const d = e.target.closest(".dot");
+    const d = e.target.closest(".dot, .split");
     if (d) { e.preventDefault(); tipDot === d && tip.classList.contains("show") ? hideTip() : showTip(d); }
     else hideTip();
   });
